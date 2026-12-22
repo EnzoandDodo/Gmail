@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gmail 未讀</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 12px; background: #f1f5f9; color: #0f172a;
+      font-family: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+    }
+    .list {
+      max-width: 640px; margin: 0 auto; background: #fff;
+      border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden;
+    }
+    .row {
+      display: flex; align-items: center; gap: 12px; padding: 16px 14px;
+      border-bottom: 1px solid #e2e8f0; color: inherit; text-decoration: none;
+    }
+    .row:last-child { border-bottom: none; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .slot {
+      min-width: 44px; height: 26px; padding: 0 9px; border-radius: 999px; color: #fff;
+      font-size: 13px; font-weight: 700; display: inline-flex; align-items: center;
+      justify-content: center; flex-shrink: 0;
+    }
+    .email {
+      flex: 1; min-width: 0; font-size: 16px; font-weight: 700;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .count {
+      min-width: 56px; height: 38px; padding: 0 12px; border-radius: 12px;
+      font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .count.unread { background: #fee2e2; color: #dc2626; }
+    .count.zero { background: #dcfce7; color: #16a34a; }
+    .empty { padding: 24px; text-align: center; color: #64748b; }
+    .add-wrap { max-width: 640px; margin: 12px auto 0; }
+    .add-btn {
+      width: 100%; height: 48px; border: 2px dashed #93c5fd; border-radius: 12px;
+      background: #fff; color: #2563eb; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .add-form {
+      display: none; margin-top: 10px; padding: 14px; background: #fff;
+      border: 1px solid #cbd5e1; border-radius: 12px; gap: 10px; flex-direction: column;
+    }
+    .add-form.open { display: flex; }
+    .add-form label { font-size: 13px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
+    .add-form input { height: 40px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
+    .add-form .btns { display: flex; gap: 8px; }
+    .add-form button { flex: 1; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+    .add-form button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="list" id="list"></div>
+  <div class="add-wrap">
+    <button class="add-btn" id="addBtn" type="button">+ 新增帳號</button>
+    <form class="add-form" id="addForm" autocomplete="off">
+      <label>Email<input type="email" id="fEmail" placeholder="name@gmail.com" required /></label>
+      <label>u/N（選填，空白會自動編號）<input type="number" id="fIndex" min="0" max="99" /></label>
+      <label>未讀數<input type="number" id="fUnread" min="0" value="0" required /></label>
+      <div class="btns">
+        <button type="button" id="fCancel">取消</button>
+        <button type="submit" class="primary">儲存</button>
+      </div>
+    </form>
+  </div>
+  <script>
+    (function () {
+      "use strict";
+      var KEY = "gmail_multi_unread_dashboard_v4";
+      var PALETTE = ["#2563eb", "#dc2626", "#0d9488", "#d97706", "#7c3aed", "#059669",
+        "#db2777", "#4f46e5", "#ea580c", "#0284c7", "#65a30d", "#9333ea"];
+      var IS_ANDROID = /Android/i.test(navigator.userAgent || "");
+      var list = document.getElementById("list");
+      var data = { accounts: [] };
+      try {
+        var raw = localStorage.getItem(KEY);
+        if (raw) data = JSON.parse(raw) || data;
+      } catch (e) {}
+      if (!Array.isArray(data.accounts)) data.accounts = [];
+
+      function save() {
+        try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+      }
+
+      // Remove the built-in sample accounts
+      var before = data.accounts.length;
+      data.accounts = data.accounts.filter(function (a) { return !a.isSample; });
+      if (data.accounts.length !== before) save();
+
+      function render() {
+        list.replaceChildren();
+        if (!data.accounts.length) {
+          var empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "沒有追蹤帳號";
+          list.appendChild(empty);
+          return;
+        }
+        data.accounts.slice().sort(function (a, b) { return a.index - b.index; }).forEach(function (acc) {
+          var color = PALETTE[Math.abs(Number(acc.index) || 0) % PALETTE.length];
+          var val = Number(acc.unread) || 0;
+
+          var row = document.createElement("a");
+          row.className = "row";
+          var path = "mail.google.com/mail/u/" + encodeURIComponent(acc.index) + "/#search/is%3Aunread";
+          var webUrl = "https://" + path;
+          if (IS_ANDROID) {
+                        // Launch the Gmail app itself (same as tapping its icon)
+            row.href = "intent:#Intent;action=android.intent.action.MAIN;" +
+              "category=android.intent.category.LAUNCHER;package=com.google.android.gm;end";
+          } else {
+            row.href = webUrl;
+            row.target = "_blank";
+            row.rel = "noopener noreferrer";
+          }
+
+          var dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.background = color;
+
+          var slot = document.createElement("span");
+          slot.className = "slot";
+          slot.style.background = color;
+          slot.textContent = "u/" + acc.index;
+
+          var email = document.createElement("span");
+          email.className = "email";
+          email.textContent = acc.email;
+
+          var count = document.createElement("span");
+          count.className = "count " + (val > 0 ? "unread" : "zero");
+          count.textContent = String(val);
+
+          row.appendChild(dot);
+          row.appendChild(slot);
+          row.appendChild(email);
+          row.appendChild(count);
+          list.appendChild(row);
+        });
+      }
+
+      var form = document.getElementById("addForm");
+      var addBtn = document.getElementById("addBtn");
+      function nextIndex() {
+        var used = data.accounts.map(function (a) { return Number(a.index); });
+        var n = 0;
+        while (used.indexOf(n) !== -1) n++;
+        return n;
+      }
+      addBtn.addEventListener("click", function () {
+        form.classList.add("open");
+        addBtn.style.display = "none";
+        document.getElementById("fIndex").value = String(nextIndex());
+        document.getElementById("fUnread").value = "0";
+        document.getElementById("fEmail").value = "";
+        document.getElementById("fEmail").focus();
+      });
+      function closeForm() {
+        form.classList.remove("open");
+        addBtn.style.display = "";
+      }
+      document.getElementById("fCancel").addEventListener("click", closeForm);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var email = document.getElementById("fEmail").value.trim();
+        var rawIndex = parseInt(document.getElementById("fIndex").value, 10);
+        var index = isNaN(rawIndex) ? nextIndex() : Math.max(0, rawIndex);
+        var unread = Math.max(0, parseInt(document.getElementById("fUnread").value, 10) || 0);
+        if (!email) return;
+        var existing = data.accounts.filter(function (a) { return a.index === index; })[0];
+        if (existing) {
+          existing.email = email;
+          existing.unread = unread;
+        } else {
+          data.accounts.push({ id: "acc-" + Date.now(), index: index, email: email, name: "", unread: unread });
+        }
+        save();
+        render();
+        closeForm();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

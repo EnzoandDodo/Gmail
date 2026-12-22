@@ -112,6 +112,13 @@
           <option value="inbox">整個收件匣的全部未讀</option>
         </select>
       </label>
+      <label>點一列時
+        <select id="sOpen">
+          <option value="app-account">打開 Gmail App，試著切到該帳號</option>
+          <option value="app">只打開 Gmail App</option>
+          <option value="web">用網頁版 Gmail 打開該帳號</option>
+        </select>
+      </label>
       <div class="note">「新信」算的是你上次從這頁點進 Gmail 之後才進來、還沒讀的「主要」信件。直接從 Gmail 圖示打開不會歸零。</div>
       <div class="note">申請用戶端 ID 時要填的兩個網址：</div>
       <div class="note">已授權的 JavaScript 來源</div>
@@ -290,6 +297,9 @@
           return res.json();
         });
       }
+      function openMode() {
+        return (cfg.open === "app" || cfg.open === "web") ? cfg.open : "app-account";
+      }
       function mode() {
         if (cfg.mode === "new" || cfg.mode === "primary" || cfg.mode === "inbox") return cfg.mode;
         return cfg.primaryOnly === false ? "inbox" : "new";
@@ -410,7 +420,8 @@
 
           var link = document.createElement("a");
           link.className = "link";
-          var webUrl = "https://mail.google.com/mail/u/" + encodeURIComponent(acc.index) + "/#search/is%3Aunread";
+          var webUrl = "https://mail.google.com/mail/u/?authuser=" + encodeURIComponent(acc.email);
+          var om = openMode();
           link.addEventListener("click", function () {
             // Opening Gmail from here counts as having seen the new mail
             if (acc.lastHistory) acc.seenHistory = acc.lastHistory;
@@ -418,10 +429,17 @@
             save();
             setTimeout(render, 0);
           });
-          if (IS_ANDROID) {
+          if (IS_ANDROID && om === "app") {
             // Launch the Gmail app itself (same as tapping its icon)
             link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
               "category=android.intent.category.LAUNCHER;package=com.google.android.gm;end";
+          } else if (IS_ANDROID && om === "app-account") {
+            // Gmail's inbox screen with the account passed along (not documented by Google, may be ignored);
+            // if that screen can't be opened, Chrome falls back to the web inbox for this account
+            link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
+              "component=com.google.android.gm/.ConversationListActivityGmail;" +
+              "S.account=" + encodeURIComponent(acc.email) + ";S.authAccount=" + encodeURIComponent(acc.email) + ";" +
+              "S.browser_fallback_url=" + encodeURIComponent(webUrl) + ";end";
           } else {
             link.href = webUrl;
             link.target = "_blank";
@@ -472,6 +490,7 @@
         closeForm();
         document.getElementById("sClientId").value = cfg.clientId || "";
         document.getElementById("sMode").value = mode();
+        document.getElementById("sOpen").value = openMode();
         document.getElementById("sOrigin").textContent = location.origin;
         document.getElementById("sRedirect").textContent = redirectUri();
         settings.classList.add("open");
@@ -493,6 +512,7 @@
         var newMode = document.getElementById("sMode").value;
         var primChanged = newMode !== mode();
         cfg.mode = newMode;
+        cfg.open = document.getElementById("sOpen").value;
         writeJSON(localStorage, CFG_KEY, cfg);
         message = idChanged && id ? "已儲存。每個帳號右邊按「登入」一次。" : "";
         closeSettings();

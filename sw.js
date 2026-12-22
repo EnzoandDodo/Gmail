@@ -1,5 +1,5 @@
 // Gmail 未讀 PWA service worker: works offline, picks up new versions when online.
-const CACHE = "gmail-unread-v1";
+const CACHE = "gmail-unread-v2";
 const ASSETS = [
   "./",
   "./index.html",

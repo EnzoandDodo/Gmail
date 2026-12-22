@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gmail 未讀</title>
   <meta name="theme-color" content="#2563eb" />
+  <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
@@ -20,11 +21,12 @@
       max-width: 640px; margin: 0 auto; background: #fff;
       border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden;
     }
-    .row {
-      display: flex; align-items: center; gap: 12px; padding: 16px 14px;
-      border-bottom: 1px solid #e2e8f0; color: inherit; text-decoration: none;
-    }
+    .row { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 0; border-bottom: 1px solid #e2e8f0; }
     .row:last-child { border-bottom: none; }
+    .link {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 16px 0 16px 14px;
+      color: inherit; text-decoration: none;
+    }
     .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
     .slot {
       min-width: 44px; height: 26px; padding: 0 9px; border-radius: 999px; color: #fff;
@@ -42,65 +44,289 @@
     }
     .count.unread { background: #fee2e2; color: #dc2626; }
     .count.zero { background: #dcfce7; color: #16a34a; }
+    .count.stale { opacity: .45; }
+    .login {
+      height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid #f59e0b;
+      background: #fffbeb; color: #b45309; font-size: 14px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
     .empty { padding: 24px; text-align: center; color: #64748b; }
+    .bar {
+      max-width: 640px; margin: 10px auto 0; display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: #64748b;
+    }
+    .bar .status { flex: 1; min-width: 0; }
+    .bar button {
+      height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
     .add-wrap { max-width: 640px; margin: 12px auto 0; }
     .add-btn {
       width: 100%; height: 48px; border: 2px dashed #93c5fd; border-radius: 12px;
       background: #fff; color: #2563eb; font-size: 16px; font-weight: 700; cursor: pointer;
     }
-    .add-form {
+    .panel {
       display: none; margin-top: 10px; padding: 14px; background: #fff;
       border: 1px solid #cbd5e1; border-radius: 12px; gap: 10px; flex-direction: column;
     }
-    .add-form.open { display: flex; }
-    .add-form label { font-size: 13px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
-    .add-form input { height: 40px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
-    .add-form .btns { display: flex; gap: 8px; }
-    .add-form button { flex: 1; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
-    .add-form button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .panel.open { display: flex; }
+    .panel label { font-size: 13px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
+    .panel input { height: 40px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; width: 100%; }
+    .panel .btns { display: flex; gap: 8px; }
+    .panel button { flex: 1; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+    .panel button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .panel button.danger { color: #dc2626; }
+    .copyline { display: flex; gap: 6px; align-items: center; }
+    .copyline code {
+      flex: 1; min-width: 0; padding: 8px; background: #f1f5f9; border-radius: 6px;
+      font-size: 13px; overflow-wrap: anywhere;
+    }
+    .copyline button { flex: 0 0 auto; height: 34px; padding: 0 10px; font-size: 13px; }
+    .help { font-size: 14px; line-height: 1.55; color: #334155; }
+    .help summary { font-weight: 700; cursor: pointer; }
+    .help ol { padding-left: 20px; margin: 8px 0 0; }
+    .help li { margin-bottom: 6px; }
+    .note { font-size: 13px; color: #64748b; line-height: 1.5; }
   </style>
 </head>
 <body>
   <div class="list" id="list"></div>
+
+  <div class="bar">
+    <span class="status" id="status"></span>
+    <button type="button" id="refreshBtn">重新整理</button>
+    <button type="button" id="settingsBtn">設定</button>
+  </div>
+
   <div class="add-wrap">
+    <div class="panel" id="settings">
+      <label>Google 用戶端 ID
+        <input type="text" id="sClientId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
+      </label>
+      <div class="note">申請用戶端 ID 時要填的兩個網址：</div>
+      <div class="note">已授權的 JavaScript 來源</div>
+      <div class="copyline"><code id="sOrigin"></code><button type="button" data-copy="sOrigin">複製</button></div>
+      <div class="note">已授權的重新導向 URI</div>
+      <div class="copyline"><code id="sRedirect"></code><button type="button" data-copy="sRedirect">複製</button></div>
+      <details class="help">
+        <summary>怎麼拿到用戶端 ID</summary>
+        <ol>
+          <li>打開 console.cloud.google.com，用你的 Google 帳號登入。上方「選取專案」→「新增專案」，名稱隨意，按「建立」。</li>
+          <li>左上選單 →「API 和服務」→「程式庫」，搜尋「Gmail API」，按「啟用」。</li>
+          <li>選單 →「Google Auth Platform」（舊版叫「OAuth 同意畫面」）→「開始」。應用程式名稱填「Gmail 未讀」，支援 email 選你的信箱，目標對象選「外部」，聯絡 email 填你的信箱，看完政策後完成建立。</li>
+          <li>「目標對象」→「測試使用者」→「新增使用者」，把清單上每一個 Gmail 都加進去。發布狀態保持「測試」就好。</li>
+          <li>「資料存取」→「新增或移除範圍」，搜尋 gmail.metadata 並勾選，按「更新」再「儲存」。</li>
+          <li>「用戶端」→「建立用戶端」，類型選「網頁應用程式」。在「已授權的 JavaScript 來源」和「已授權的重新導向 URI」各貼上上面的網址，按「建立」。不需要用戶端密鑰。</li>
+          <li>複製畫面上的用戶端 ID（結尾是 .apps.googleusercontent.com），貼到這頁的設定裡，按「儲存」。</li>
+          <li>回到清單，每個帳號右邊按「登入」並選同一個帳號。看到「Google 尚未驗證這個應用程式」時，按「繼續」（有時要先按「進階」），再允許讀取。</li>
+        </ol>
+        <p class="note">gmail.metadata 只能看標籤和信件標頭，看不到信件內容。這頁只讀收件匣的未讀對話數，登入資料只存在這支手機的瀏覽器裡。剛建立的用戶端有時要等幾分鐘才生效。</p>
+      </details>
+      <div class="btns">
+        <button type="button" class="danger" id="sSignOut">清除所有登入</button>
+        <button type="button" id="sCancel">關閉</button>
+        <button type="button" class="primary" id="sSave">儲存</button>
+      </div>
+    </div>
+
     <button class="add-btn" id="addBtn" type="button">+ 新增帳號</button>
-    <form class="add-form" id="addForm" autocomplete="off">
+    <form class="panel" id="addForm" autocomplete="off">
       <label>Email<input type="email" id="fEmail" placeholder="name@gmail.com" required /></label>
       <label>u/N（選填，空白會自動編號）<input type="number" id="fIndex" min="0" max="99" /></label>
-      <label>未讀數<input type="number" id="fUnread" min="0" value="0" required /></label>
+      <label>未讀數（沒登入時才用）<input type="number" id="fUnread" min="0" value="0" /></label>
       <div class="btns">
         <button type="button" id="fCancel">取消</button>
         <button type="submit" class="primary">儲存</button>
       </div>
     </form>
   </div>
+
   <script>
     (function () {
       "use strict";
       var KEY = "gmail_multi_unread_dashboard_v4";
+      var CFG_KEY = "gmail_unread_cfg_v1";
+      var STATE_KEY = "gmail_oauth_state";
+      var QUEUE_KEY = "gmail_oauth_queue";
+      var LAST_SILENT_KEY = "gmail_oauth_last_silent";
+      var SCOPE = "https://www.googleapis.com/auth/gmail.metadata";
+      var API = "https://gmail.googleapis.com/gmail/v1/users/me/";
       var PALETTE = ["#2563eb", "#dc2626", "#0d9488", "#d97706", "#7c3aed", "#059669",
         "#db2777", "#4f46e5", "#ea580c", "#0284c7", "#65a30d", "#9333ea"];
       var IS_ANDROID = /Android/i.test(navigator.userAgent || "");
       var list = document.getElementById("list");
-      var data = { accounts: [] };
-      try {
-        var raw = localStorage.getItem(KEY);
-        if (raw) data = JSON.parse(raw) || data;
-      } catch (e) {}
-      if (!Array.isArray(data.accounts)) data.accounts = [];
+      var statusEl = document.getElementById("status");
+      var message = "";
 
-      function save() {
-        try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+      function readJSON(store, key, fallback) {
+        try { var raw = store.getItem(key); return raw ? (JSON.parse(raw) || fallback) : fallback; }
+        catch (e) { return fallback; }
       }
+      function writeJSON(store, key, value) {
+        try { store.setItem(key, JSON.stringify(value)); } catch (e) {}
+      }
+
+      var data = readJSON(localStorage, KEY, { accounts: [] });
+      if (!Array.isArray(data.accounts)) data.accounts = [];
+      var cfg = readJSON(localStorage, CFG_KEY, { clientId: "" });
+
+      function save() { writeJSON(localStorage, KEY, data); }
 
       // Remove the built-in sample accounts
       var before = data.accounts.length;
       data.accounts = data.accounts.filter(function (a) { return !a.isSample; });
+      data.accounts.forEach(function (a) { if (!a.id) a.id = "acc-" + Math.random().toString(36).slice(2); });
       if (data.accounts.length !== before) save();
 
-      // Total unread on the app icon (Badging API; where the browser supports it)
+      function redirectUri() {
+        return location.origin + location.pathname.replace(/index\.html$/, "");
+      }
+      function findAcc(id) { return data.accounts.filter(function (a) { return a.id === id; })[0]; }
+      function tokenValid(a) { return !!(a.token && a.tokenExp && a.tokenExp > Date.now()); }
+      function shownCount(a) {
+        if (a.linked && a.auto && typeof a.auto.count === "number") return a.auto.count;
+        return Number(a.unread) || 0;
+      }
+      function sameEmail(x, y) { return String(x || "").trim().toLowerCase() === String(y || "").trim().toLowerCase(); }
+      function pad(n) { return (n < 10 ? "0" : "") + n; }
+      function clock(t) { var d = new Date(t); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+      // ---------- Google sign-in (OAuth redirect, token stays in this browser) ----------
+      function randomState() {
+        var b = new Uint8Array(16);
+        (window.crypto || window.msCrypto).getRandomValues(b);
+        return Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+      }
+      function startAuth(acc, silent) {
+        if (!cfg.clientId) { openSettings(); return; }
+        var nonce = randomState();
+        writeJSON(sessionStorage, STATE_KEY, { nonce: nonce, id: acc.id, silent: !!silent });
+        var p = {
+          client_id: cfg.clientId,
+          redirect_uri: redirectUri(),
+          response_type: "token",
+          scope: SCOPE,
+          include_granted_scopes: "true",
+          state: nonce,
+          login_hint: acc.email
+        };
+        if (silent) p.prompt = "none";
+        var qs = Object.keys(p).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(p[k]); }).join("&");
+        location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + qs);
+      }
+
+      function handleReturn() {
+        var hash = location.hash ? location.hash.slice(1) : "";
+        if (!hash) return;
+        var h = {};
+        hash.split("&").forEach(function (part) {
+          var i = part.indexOf("=");
+          if (i > 0) h[decodeURIComponent(part.slice(0, i))] = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " "));
+        });
+        if (!h.access_token && !h.error) return;
+        history.replaceState(null, "", location.pathname + location.search);
+        var st = readJSON(sessionStorage, STATE_KEY, null);
+        sessionStorage.removeItem(STATE_KEY);
+        if (!st || st.nonce !== h.state) { message = "登入結果對不上，請再按一次登入"; return; }
+        var acc = findAcc(st.id);
+        if (!acc) return;
+        if (h.access_token) {
+          acc.token = h.access_token;
+          acc.tokenExp = Date.now() + Math.max(60, (Number(h.expires_in) || 3600) - 60) * 1000;
+          acc.verified = false;
+          acc.linked = true;
+          acc.needsLogin = false;
+          acc.error = "";
+        } else if (st.silent) {
+          // Google needs the user to tap through once (not signed in, or permission ran out)
+          acc.needsLogin = true;
+        } else if (h.error === "access_denied") {
+          message = "你取消了 " + acc.email + " 的登入";
+        } else {
+          message = "登入沒有完成（" + h.error + "）";
+        }
+        save();
+      }
+
+      // Silent refresh: bounce through Google once per expired account, no taps needed
+      function continueQueue() {
+        var q = readJSON(sessionStorage, QUEUE_KEY, []);
+        while (q.length) {
+          var acc = findAcc(q.shift());
+          if (acc && acc.linked && !tokenValid(acc) && !acc.needsLogin) {
+            writeJSON(sessionStorage, QUEUE_KEY, q);
+            startAuth(acc, true);
+            return true;
+          }
+        }
+        sessionStorage.removeItem(QUEUE_KEY);
+        return false;
+      }
+      function silentRefreshAll(force) {
+        if (!cfg.clientId || navigator.onLine === false) return false;
+        var last = Number(localStorage.getItem(LAST_SILENT_KEY) || 0);
+        if (!force && Date.now() - last < 3 * 60 * 1000) return false;
+        var ids = data.accounts.filter(function (a) { return a.linked && !tokenValid(a) && !a.needsLogin; })
+          .map(function (a) { return a.id; });
+        if (!ids.length) return false;
+        localStorage.setItem(LAST_SILENT_KEY, String(Date.now()));
+        writeJSON(sessionStorage, QUEUE_KEY, ids);
+        return continueQueue();
+      }
+
+      function api(acc, path) {
+        return fetch(API + path, { headers: { Authorization: "Bearer " + acc.token } }).then(function (res) {
+          if (!res.ok) { var err = new Error("HTTP " + res.status); err.status = res.status; throw err; }
+          return res.json();
+        });
+      }
+      function fetchAccount(acc) {
+        var token = acc.token;
+        var step = acc.verified ? Promise.resolve() : api(acc, "profile").then(function (p) {
+          if (!sameEmail(p.emailAddress, acc.email)) {
+            var other = data.accounts.filter(function (a) { return sameEmail(a.email, p.emailAddress); })[0];
+            if (other) {
+              other.token = acc.token; other.tokenExp = acc.tokenExp; other.linked = true;
+              other.verified = true; other.needsLogin = false; other.error = "";
+              fetchAccount(other);
+            }
+            message = "你登入的是 " + p.emailAddress + "，不是 " + acc.email + "，請再按一次登入並選對帳號";
+            acc.token = null; acc.tokenExp = 0; acc.needsLogin = true;
+            acc.linked = !!(acc.auto);
+            var stop = new Error("mismatch"); stop.handled = true; throw stop;
+          }
+          acc.verified = true;
+        });
+        return step.then(function () { return api(acc, "labels/INBOX"); }).then(function (j) {
+          acc.auto = { count: Number(j.threadsUnread) || 0, at: Date.now() };
+          acc.error = "";
+        }).catch(function (e) {
+          if (e.handled) return;
+          if (acc.token !== token) return;
+          if (e.status === 401) { acc.token = null; acc.tokenExp = 0; }
+          else if (e.status === 403) { acc.needsLogin = true; acc.error = "沒有讀取權限"; message = acc.email + " 沒有給讀取權限，請再登入一次並勾選允許"; }
+          else { acc.error = "讀取失敗"; }
+        }).then(function () { save(); render(); });
+      }
+
+      var refreshing = false;
+      function refreshCounts() {
+        if (refreshing) return Promise.resolve();
+        var targets = data.accounts.filter(tokenValid);
+        if (!targets.length) return Promise.resolve();
+        refreshing = true;
+        render();
+        return Promise.all(targets.map(fetchAccount)).then(function () { refreshing = false; render(); });
+      }
+      function refreshAll(force) {
+        refreshCounts().then(function () {
+          // Accounts whose hour-long token ran out get a new one by a quick trip to Google
+          silentRefreshAll(force);
+        });
+      }
+
+      // ---------- Badge and list ----------
       function updateBadge() {
-        var total = data.accounts.reduce(function (sum, a) { return sum + (Number(a.unread) || 0); }, 0);
+        var total = data.accounts.reduce(function (sum, a) { return sum + shownCount(a); }, 0);
         document.title = total > 0 ? "(" + total + ") Gmail 未讀" : "Gmail 未讀";
         try {
           if (total > 0 && navigator.setAppBadge) navigator.setAppBadge(total).catch(function () {});
@@ -108,8 +334,24 @@
         } catch (e) {}
       }
 
+      function renderStatus() {
+        var text = message;
+        if (!text) {
+          if (refreshing) text = "更新中…";
+          else if (!cfg.clientId) text = "未讀數是手動填的。到設定貼上用戶端 ID 就能自動抓。";
+          else {
+            var times = data.accounts.filter(function (a) { return a.linked && a.auto; }).map(function (a) { return a.auto.at; });
+            var waiting = data.accounts.filter(function (a) { return a.linked && a.needsLogin && !tokenValid(a); }).length;
+            text = times.length ? "更新於 " + clock(Math.min.apply(null, times)) : "每個帳號按「登入」一次就會自動更新";
+            if (waiting && times.length) text = waiting + " 個帳號要再按一次「登入」，灰色數字是 " + clock(Math.min.apply(null, times)) + " 的";
+          }
+        }
+        statusEl.textContent = text;
+      }
+
       function render() {
         updateBadge();
+        renderStatus();
         list.replaceChildren();
         if (!data.accounts.length) {
           var empty = document.createElement("div");
@@ -120,20 +362,22 @@
         }
         data.accounts.slice().sort(function (a, b) { return a.index - b.index; }).forEach(function (acc) {
           var color = PALETTE[Math.abs(Number(acc.index) || 0) % PALETTE.length];
-          var val = Number(acc.unread) || 0;
+          var val = shownCount(acc);
 
-          var row = document.createElement("a");
+          var row = document.createElement("div");
           row.className = "row";
-          var path = "mail.google.com/mail/u/" + encodeURIComponent(acc.index) + "/#search/is%3Aunread";
-          var webUrl = "https://" + path;
+
+          var link = document.createElement("a");
+          link.className = "link";
+          var webUrl = "https://mail.google.com/mail/u/" + encodeURIComponent(acc.index) + "/#search/is%3Aunread";
           if (IS_ANDROID) {
-                        // Launch the Gmail app itself (same as tapping its icon)
-            row.href = "intent:#Intent;action=android.intent.action.MAIN;" +
+            // Launch the Gmail app itself (same as tapping its icon)
+            link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
               "category=android.intent.category.LAUNCHER;package=com.google.android.gm;end";
           } else {
-            row.href = webUrl;
-            row.target = "_blank";
-            row.rel = "noopener noreferrer";
+            link.href = webUrl;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
           }
 
           var dot = document.createElement("span");
@@ -151,18 +395,80 @@
 
           var count = document.createElement("span");
           count.className = "count " + (val > 0 ? "unread" : "zero");
+          if (acc.linked && !tokenValid(acc)) count.className += " stale";
           count.textContent = String(val);
 
-          row.appendChild(dot);
-          row.appendChild(slot);
-          row.appendChild(email);
-          row.appendChild(count);
+          link.appendChild(dot);
+          link.appendChild(slot);
+          link.appendChild(email);
+          link.appendChild(count);
+          row.appendChild(link);
+
+          if (cfg.clientId && !tokenValid(acc) && (acc.needsLogin || !acc.linked)) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "login";
+            btn.textContent = "登入";
+            btn.addEventListener("click", function () { startAuth(acc, false); });
+            row.appendChild(btn);
+          }
           list.appendChild(row);
         });
       }
 
-      var form = document.getElementById("addForm");
+      // ---------- Settings ----------
+      var settings = document.getElementById("settings");
       var addBtn = document.getElementById("addBtn");
+      var form = document.getElementById("addForm");
+      function openSettings() {
+        closeForm();
+        document.getElementById("sClientId").value = cfg.clientId || "";
+        document.getElementById("sOrigin").textContent = location.origin;
+        document.getElementById("sRedirect").textContent = redirectUri();
+        settings.classList.add("open");
+        settings.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      function closeSettings() { settings.classList.remove("open"); }
+      document.getElementById("settingsBtn").addEventListener("click", function () {
+        if (settings.classList.contains("open")) closeSettings(); else openSettings();
+      });
+      document.getElementById("sCancel").addEventListener("click", closeSettings);
+      document.getElementById("sSave").addEventListener("click", function () {
+        var id = document.getElementById("sClientId").value.trim();
+        if (id !== cfg.clientId) {
+          data.accounts.forEach(function (a) { a.token = null; a.tokenExp = 0; a.needsLogin = false; });
+          save();
+        }
+        cfg.clientId = id;
+        writeJSON(localStorage, CFG_KEY, cfg);
+        message = id ? "已儲存。每個帳號右邊按「登入」一次。" : "";
+        closeSettings();
+        render();
+      });
+      document.getElementById("sSignOut").addEventListener("click", function () {
+        data.accounts.forEach(function (a) {
+          if (a.token) {
+            fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(a.token), {
+              method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }
+            }).catch(function () {});
+          }
+          a.token = null; a.tokenExp = 0; a.linked = false; a.verified = false; a.needsLogin = false; a.auto = null; a.error = "";
+        });
+        save();
+        message = "已清除所有登入，未讀數改回手動填的數字";
+        closeSettings();
+        render();
+      });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (b) {
+        b.addEventListener("click", function () {
+          var text = document.getElementById(b.getAttribute("data-copy")).textContent;
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).then(function () { b.textContent = "已複製"; setTimeout(function () { b.textContent = "複製"; }, 1500); });
+          }
+        });
+      });
+
+      // ---------- Add account ----------
       function nextIndex() {
         var used = data.accounts.map(function (a) { return Number(a.index); });
         var n = 0;
@@ -170,6 +476,7 @@
         return n;
       }
       addBtn.addEventListener("click", function () {
+        closeSettings();
         form.classList.add("open");
         addBtn.style.display = "none";
         document.getElementById("fIndex").value = String(nextIndex());
@@ -191,6 +498,9 @@
         if (!email) return;
         var existing = data.accounts.filter(function (a) { return a.index === index; })[0];
         if (existing) {
+          if (!sameEmail(existing.email, email)) {
+            existing.token = null; existing.tokenExp = 0; existing.linked = false; existing.auto = null; existing.needsLogin = false;
+          }
           existing.email = email;
           existing.unread = unread;
         } else {
@@ -201,7 +511,24 @@
         closeForm();
       });
 
+      document.getElementById("refreshBtn").addEventListener("click", function () {
+        message = "";
+        data.accounts.forEach(function (a) { if (a.linked && !tokenValid(a)) a.needsLogin = false; });
+        refreshAll(true);
+      });
+
+      // ---------- Start ----------
+      handleReturn();
       render();
+      if (!continueQueue()) {
+        refreshAll(false);
+      }
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") { message = ""; refreshAll(false); }
+      });
+      setInterval(function () {
+        if (document.visibilityState === "visible") refreshCounts();
+      }, 60 * 1000);
 
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {

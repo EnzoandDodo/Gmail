@@ -70,6 +70,7 @@
     }
     .panel.open { display: flex; }
     .panel label { font-size: 13px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
+    .panel select { height: 40px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; background: #fff; }
     .panel input { height: 40px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; width: 100%; }
     .panel .btns { display: flex; gap: 8px; }
     .panel button { flex: 1; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
@@ -104,7 +105,14 @@
       <label>Google 用戶端 ID
         <input type="text" id="sClientId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
       </label>
-      <label class="check"><input type="checkbox" id="sPrimary" /> 只算「主要」分頁的未讀（關掉就算整個收件匣）</label>
+      <label>數字要顯示
+        <select id="sMode">
+          <option value="new">新信（像 Gmail 圖示的通知數）</option>
+          <option value="primary">「主要」分頁的全部未讀</option>
+          <option value="inbox">整個收件匣的全部未讀</option>
+        </select>
+      </label>
+      <div class="note">「新信」算的是你上次從這頁點進 Gmail 之後才進來、還沒讀的「主要」信件。直接從 Gmail 圖示打開不會歸零。</div>
       <div class="note">申請用戶端 ID 時要填的兩個網址：</div>
       <div class="note">已授權的 JavaScript 來源</div>
       <div class="copyline"><code id="sOrigin"></code><button type="button" data-copy="sOrigin">複製</button></div>
@@ -122,7 +130,7 @@
           <li>複製畫面上的用戶端 ID（結尾是 .apps.googleusercontent.com），貼到這頁的設定裡，按「儲存」。</li>
           <li>回到清單，每個帳號右邊按「登入」並選同一個帳號。看到「Google 尚未驗證這個應用程式」時，按「繼續」（有時要先按「進階」），再允許讀取。</li>
         </ol>
-        <p class="note">gmail.metadata 只能看標籤和信件標頭，看不到信件內容。這頁只讀未讀對話數，登入資料只存在這支手機的瀏覽器裡。剛建立的用戶端有時要等幾分鐘才生效。</p>
+        <p class="note">gmail.metadata 只能看標籤和信件標頭，看不到信件內容。這頁只讀未讀對話的數量，登入資料只存在這支手機的瀏覽器裡。剛建立的用戶端有時要等幾分鐘才生效。</p>
       </details>
       <div class="btns">
         <button type="button" class="danger" id="sSignOut">清除所有登入</button>
@@ -282,18 +290,21 @@
           return res.json();
         });
       }
-      function primaryOnly() { return cfg.primaryOnly !== false; }
+      function mode() {
+        if (cfg.mode === "new" || cfg.mode === "primary" || cfg.mode === "inbox") return cfg.mode;
+        return cfg.primaryOnly === false ? "inbox" : "new";
+      }
       // Unread conversations in the Primary tab: inbox + Primary category + unread, counted page by page
       var MAX_PAGES = 4;
-      function countPrimary(acc) {
-        var total = 0;
+      function listPrimary(acc) {
+        var all = [];
         function page(tokenParam, n) {
-          var path = "threads?labelIds=INBOX&labelIds=CATEGORY_PERSONAL&labelIds=UNREAD&maxResults=500&fields=threads/id,nextPageToken" +
+          var path = "threads?labelIds=INBOX&labelIds=CATEGORY_PERSONAL&labelIds=UNREAD&maxResults=500&fields=threads(id,historyId),nextPageToken" +
             (tokenParam ? "&pageToken=" + encodeURIComponent(tokenParam) : "");
           return api(acc, path).then(function (j) {
-            total += (j.threads || []).length;
+            all = all.concat(j.threads || []);
             if (j.nextPageToken && n + 1 < MAX_PAGES) return page(j.nextPageToken, n + 1);
-            return total;
+            return all;
           });
         }
         return page("", 0);
@@ -316,8 +327,16 @@
           acc.verified = true;
         });
         return step.then(function () {
-          return primaryOnly() ? countPrimary(acc) :
-            api(acc, "labels/INBOX").then(function (j) { return Number(j.threadsUnread) || 0; });
+          var m = mode();
+          if (m === "inbox") return api(acc, "labels/INBOX").then(function (j) { return Number(j.threadsUnread) || 0; });
+          if (m === "primary") return listPrimary(acc).then(function (t) { return t.length; });
+          // New mail: unread Primary conversations that changed after you last opened Gmail from this page
+          return Promise.all([api(acc, "profile"), listPrimary(acc)]).then(function (r) {
+            var now = Number(r[0].historyId) || 0;
+            acc.lastHistory = now;
+            if (!acc.seenHistory) acc.seenHistory = now;
+            return r[1].filter(function (t) { return Number(t.historyId) > acc.seenHistory; }).length;
+          });
         }).then(function (n) {
           acc.auto = { count: n, at: Date.now() };
           acc.error = "";
@@ -392,6 +411,13 @@
           var link = document.createElement("a");
           link.className = "link";
           var webUrl = "https://mail.google.com/mail/u/" + encodeURIComponent(acc.index) + "/#search/is%3Aunread";
+          link.addEventListener("click", function () {
+            // Opening Gmail from here counts as having seen the new mail
+            if (acc.lastHistory) acc.seenHistory = acc.lastHistory;
+            if (mode() === "new" && acc.auto) acc.auto.count = 0;
+            save();
+            setTimeout(render, 0);
+          });
           if (IS_ANDROID) {
             // Launch the Gmail app itself (same as tapping its icon)
             link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
@@ -445,7 +471,7 @@
       function openSettings() {
         closeForm();
         document.getElementById("sClientId").value = cfg.clientId || "";
-        document.getElementById("sPrimary").checked = primaryOnly();
+        document.getElementById("sMode").value = mode();
         document.getElementById("sOrigin").textContent = location.origin;
         document.getElementById("sRedirect").textContent = redirectUri();
         settings.classList.add("open");
@@ -464,9 +490,9 @@
           save();
         }
         cfg.clientId = id;
-        var prim = document.getElementById("sPrimary").checked;
-        var primChanged = prim !== primaryOnly();
-        cfg.primaryOnly = prim;
+        var newMode = document.getElementById("sMode").value;
+        var primChanged = newMode !== mode();
+        cfg.mode = newMode;
         writeJSON(localStorage, CFG_KEY, cfg);
         message = idChanged && id ? "已儲存。每個帳號右邊按「登入」一次。" : "";
         closeSettings();
@@ -481,6 +507,7 @@
             }).catch(function () {});
           }
           a.token = null; a.tokenExp = 0; a.linked = false; a.verified = false; a.needsLogin = false; a.auto = null; a.error = "";
+          a.seenHistory = 0; a.lastHistory = 0;
         });
         save();
         message = "已清除所有登入，未讀數改回手動填的數字";
@@ -527,7 +554,7 @@
         var existing = data.accounts.filter(function (a) { return a.index === index; })[0];
         if (existing) {
           if (!sameEmail(existing.email, email)) {
-            existing.token = null; existing.tokenExp = 0; existing.linked = false; existing.auto = null; existing.needsLogin = false;
+            existing.token = null; existing.tokenExp = 0; existing.linked = false; existing.auto = null; existing.needsLogin = false; existing.seenHistory = 0; existing.lastHistory = 0;
           }
           existing.email = email;
           existing.unread = unread;

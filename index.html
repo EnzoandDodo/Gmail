@@ -75,6 +75,8 @@
     .panel button { flex: 1; height: 40px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
     .panel button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
     .panel button.danger { color: #dc2626; }
+    .panel label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
+    .panel label.check input { width: 20px; height: 20px; flex: 0 0 auto; }
     .copyline { display: flex; gap: 6px; align-items: center; }
     .copyline code {
       flex: 1; min-width: 0; padding: 8px; background: #f1f5f9; border-radius: 6px;
@@ -102,6 +104,7 @@
       <label>Google 用戶端 ID
         <input type="text" id="sClientId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
       </label>
+      <label class="check"><input type="checkbox" id="sPrimary" /> 只算「主要」分頁的未讀（關掉就算整個收件匣）</label>
       <div class="note">申請用戶端 ID 時要填的兩個網址：</div>
       <div class="note">已授權的 JavaScript 來源</div>
       <div class="copyline"><code id="sOrigin"></code><button type="button" data-copy="sOrigin">複製</button></div>
@@ -119,7 +122,7 @@
           <li>複製畫面上的用戶端 ID（結尾是 .apps.googleusercontent.com），貼到這頁的設定裡，按「儲存」。</li>
           <li>回到清單，每個帳號右邊按「登入」並選同一個帳號。看到「Google 尚未驗證這個應用程式」時，按「繼續」（有時要先按「進階」），再允許讀取。</li>
         </ol>
-        <p class="note">gmail.metadata 只能看標籤和信件標頭，看不到信件內容。這頁只讀收件匣的未讀對話數，登入資料只存在這支手機的瀏覽器裡。剛建立的用戶端有時要等幾分鐘才生效。</p>
+        <p class="note">gmail.metadata 只能看標籤和信件標頭，看不到信件內容。這頁只讀未讀對話數，登入資料只存在這支手機的瀏覽器裡。剛建立的用戶端有時要等幾分鐘才生效。</p>
       </details>
       <div class="btns">
         <button type="button" class="danger" id="sSignOut">清除所有登入</button>
@@ -279,6 +282,22 @@
           return res.json();
         });
       }
+      function primaryOnly() { return cfg.primaryOnly !== false; }
+      // Unread conversations in the Primary tab: inbox + Primary category + unread, counted page by page
+      var MAX_PAGES = 4;
+      function countPrimary(acc) {
+        var total = 0;
+        function page(tokenParam, n) {
+          var path = "threads?labelIds=INBOX&labelIds=CATEGORY_PERSONAL&labelIds=UNREAD&maxResults=500&fields=threads/id,nextPageToken" +
+            (tokenParam ? "&pageToken=" + encodeURIComponent(tokenParam) : "");
+          return api(acc, path).then(function (j) {
+            total += (j.threads || []).length;
+            if (j.nextPageToken && n + 1 < MAX_PAGES) return page(j.nextPageToken, n + 1);
+            return total;
+          });
+        }
+        return page("", 0);
+      }
       function fetchAccount(acc) {
         var token = acc.token;
         var step = acc.verified ? Promise.resolve() : api(acc, "profile").then(function (p) {
@@ -296,8 +315,11 @@
           }
           acc.verified = true;
         });
-        return step.then(function () { return api(acc, "labels/INBOX"); }).then(function (j) {
-          acc.auto = { count: Number(j.threadsUnread) || 0, at: Date.now() };
+        return step.then(function () {
+          return primaryOnly() ? countPrimary(acc) :
+            api(acc, "labels/INBOX").then(function (j) { return Number(j.threadsUnread) || 0; });
+        }).then(function (n) {
+          acc.auto = { count: n, at: Date.now() };
           acc.error = "";
         }).catch(function (e) {
           if (e.handled) return;
@@ -423,6 +445,7 @@
       function openSettings() {
         closeForm();
         document.getElementById("sClientId").value = cfg.clientId || "";
+        document.getElementById("sPrimary").checked = primaryOnly();
         document.getElementById("sOrigin").textContent = location.origin;
         document.getElementById("sRedirect").textContent = redirectUri();
         settings.classList.add("open");
@@ -435,15 +458,20 @@
       document.getElementById("sCancel").addEventListener("click", closeSettings);
       document.getElementById("sSave").addEventListener("click", function () {
         var id = document.getElementById("sClientId").value.trim();
-        if (id !== cfg.clientId) {
+        var idChanged = id !== cfg.clientId;
+        if (idChanged) {
           data.accounts.forEach(function (a) { a.token = null; a.tokenExp = 0; a.needsLogin = false; });
           save();
         }
         cfg.clientId = id;
+        var prim = document.getElementById("sPrimary").checked;
+        var primChanged = prim !== primaryOnly();
+        cfg.primaryOnly = prim;
         writeJSON(localStorage, CFG_KEY, cfg);
-        message = id ? "已儲存。每個帳號右邊按「登入」一次。" : "";
+        message = idChanged && id ? "已儲存。每個帳號右邊按「登入」一次。" : "";
         closeSettings();
         render();
+        if (primChanged) refreshCounts();
       });
       document.getElementById("sSignOut").addEventListener("click", function () {
         data.accounts.forEach(function (a) {

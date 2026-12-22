@@ -114,7 +114,6 @@
       </label>
       <label>點一列時
         <select id="sOpen">
-          <option value="app-account">打開 Gmail App，試著切到該帳號</option>
           <option value="app">只打開 Gmail App</option>
           <option value="web">用網頁版 Gmail 打開該帳號</option>
         </select>
@@ -298,7 +297,7 @@
         });
       }
       function openMode() {
-        return (cfg.open === "app" || cfg.open === "web") ? cfg.open : "app-account";
+        return cfg.open === "web" ? "web" : "app";
       }
       function mode() {
         if (cfg.mode === "new" || cfg.mode === "primary" || cfg.mode === "inbox") return cfg.mode;
@@ -433,13 +432,6 @@
             // Launch the Gmail app itself (same as tapping its icon)
             link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
               "category=android.intent.category.LAUNCHER;package=com.google.android.gm;end";
-          } else if (IS_ANDROID && om === "app-account") {
-            // Gmail's inbox screen with the account passed along (not documented by Google, may be ignored);
-            // if that screen can't be opened, Chrome falls back to the web inbox for this account
-            link.href = "intent:#Intent;action=android.intent.action.MAIN;" +
-              "component=com.google.android.gm/.ConversationListActivityGmail;" +
-              "S.account=" + encodeURIComponent(acc.email) + ";S.authAccount=" + encodeURIComponent(acc.email) + ";" +
-              "S.browser_fallback_url=" + encodeURIComponent(webUrl) + ";end";
           } else {
             link.href = webUrl;
             link.target = "_blank";

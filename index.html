@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gmail 未讀</title>
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Gmail 未讀" />
   <style>
     * { box-sizing: border-box; }
     body {
@@ -92,7 +98,18 @@
       data.accounts = data.accounts.filter(function (a) { return !a.isSample; });
       if (data.accounts.length !== before) save();
 
+      // Total unread on the app icon (Badging API; where the browser supports it)
+      function updateBadge() {
+        var total = data.accounts.reduce(function (sum, a) { return sum + (Number(a.unread) || 0); }, 0);
+        document.title = total > 0 ? "(" + total + ") Gmail 未讀" : "Gmail 未讀";
+        try {
+          if (total > 0 && navigator.setAppBadge) navigator.setAppBadge(total).catch(function () {});
+          else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+        } catch (e) {}
+      }
+
       function render() {
+        updateBadge();
         list.replaceChildren();
         if (!data.accounts.length) {
           var empty = document.createElement("div");
@@ -185,6 +202,12 @@
       });
 
       render();
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("sw.js").catch(function () {});
+        });
+      }
     })();
   </script>
 </body>
